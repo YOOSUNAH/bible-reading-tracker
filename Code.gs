@@ -614,8 +614,8 @@ function getHtmlContent() {
     .day-body { grid-row: 2; }
     .footer { grid-row: 3; }
     .status { grid-row: 4; }
-    .date { min-height: 20px; margin: 0; font-size: 14px; font-weight: 700; color: var(--muted); }
-    .verse { margin: 12px 0; padding-left: 12px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 14px; line-height: 1.6; }
+    .date { min-height: 20px; margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--muted); }
+    .verse { margin: 12px 0 0; padding-left: 12px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 14px; line-height: 1.6; }
     .verse p { margin: 0; }
     .verse cite { display: block; margin-top: 2px; font-size: 12px; font-style: normal; font-weight: 700; }
     h1 { margin: 0; font-size: 24px; font-weight: 800; }
@@ -693,12 +693,12 @@ function getHtmlContent() {
   <main>
     <header>
       <p class="date" id="date"></p>
+      <h1>성경통독</h1>
       <blockquote class="verse">
         <p>오늘 우리에게 일용할 양식을 주시옵고</p>
         <p lang="en">Give us today our daily bread.</p>
         <cite>마태복음 6장 11절</cite>
       </blockquote>
-      <h1>성경통독</h1>
     </header>
     <button class="nav-button" id="prev-day" type="button" aria-label="전날">‹</button>
     <div class="day-body">
