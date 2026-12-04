@@ -81,6 +81,17 @@ test('장의 시트 칸 위치를 계산하고 없는 장은 거부한다', () =
   assert.throws(() => code.chapterCell_('없는책', 1), /없는 장/);
 });
 
+test('흰색이 아닌 칸을 읽은 칸으로 센다', () => {
+  assert.equal(code.isReadColor_('#ffffff'), false);
+  assert.equal(code.isReadColor_('#FFFFFF'), false);
+  assert.equal(code.isReadColor_('#c4b5fd'), true);
+  const backgrounds = code.BOOKS.map(() => Array(150).fill('#ffffff'));
+  backgrounds[0][0] = '#f9a8d4';     // 창세기 1장
+  backgrounds[65][21] = '#5eead4';   // 요한계시록 22장
+  backgrounds[65][22] = '#f1f5f9';   // 요한계시록에 없는 23장 칸은 세지 않는다
+  assert.equal(code.countRead_(backgrounds), 2);
+});
+
 test('날짜를 하루씩 넘긴다', () => {
   assert.equal(client.shiftDate('2026-12-05', -1), '2026-12-04');
   assert.equal(client.shiftDate('2026-03-01', -1), '2026-02-28');

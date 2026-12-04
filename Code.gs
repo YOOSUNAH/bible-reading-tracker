@@ -414,40 +414,40 @@ function loadDay(date) {
   const day = date || today;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('날짜 형식이 잘못됐습니다: ' + date);
   const sheet = getTrackerSheet_();
-  const grid = sheet.getRange(2, FIRST_CHAPTER_COLUMN, BOOKS.length, MAX_CHAPTERS).getValues();
+  const backgrounds = sheet.getRange(2, FIRST_CHAPTER_COLUMN, BOOKS.length, MAX_CHAPTERS).getBackgrounds();
   const readings = (parseReadingPlan_(READING_PLAN)[day] || []).map(portion => {
     const book = findBook_(portion.book);
     const chapters = [];
     for (let number = portion.start; number <= portion.end; number++) {
-      chapters.push({ number: number, read: grid[book.index][number - 1] !== '' });
+      chapters.push({ number: number, read: isReadColor_(backgrounds[book.index][number - 1]) });
     }
     return { book: book.name, color: book.color, chapters: chapters };
   });
   return {
     date: day,
     readings: readings,
-    readCount: countRead_(grid),
+    readCount: countRead_(backgrounds),
     totalCount: BOOKS.reduce((sum, book) => sum + book[1], 0),
     sheetUrl: sheet.getParent().getUrl() + '#gid=' + sheet.getSheetId()
   };
 }
 
-// changes: [{ book: '골로새서', chapter: 1, read: true }]. 읽은 칸에는 읽은 시각을 넣고(숫자 서식으로 숨김) 색을 칠한다.
+// changes: [{ book: '골로새서', chapter: 1, read: true }]. 칸의 색이 곧 읽은 기록이다.
 function markChapters(changes) {
   if (!Array.isArray(changes) || changes.length === 0) throw new Error('체크할 장이 없습니다.');
-  const cells = changes.map(item => Object.assign(chapterCell_(item.book, item.chapter), { read: item.read === true }));
+  const cells = changes.map(item => {
+    // 예전 화면은 read 없이 보낸다. 그대로 받으면 읽은 칸을 지우게 되므로 거부한다.
+    if (typeof item.read !== 'boolean') throw new Error('화면이 예전 버전입니다. 새로고침해 주세요.');
+    return Object.assign(chapterCell_(item.book, item.chapter), { read: item.read });
+  });
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
     const sheet = getTrackerSheet_();
-    const now = new Date();
     cells.forEach(cell => {
       const range = sheet.getRange(cell.row, cell.column);
-      if (cell.read) {
-        range.setValue(now).setBackground(cell.color);
-      } else {
-        range.clearContent().setBackground(EMPTY_CELL_COLOR);
-      }
+      // 예전 버전이 칸에 넣던 날짜 글자도 함께 지운다.
+      range.clearContent().setBackground(cell.read ? cell.color : EMPTY_CELL_COLOR);
     });
     SpreadsheetApp.flush();
   } finally {
@@ -495,7 +495,7 @@ function createTrackerSheet_(ss) {
     for (let number = 1; number <= MAX_CHAPTERS; number++) row.push(number <= book[1] ? EMPTY_CELL_COLOR : NO_CHAPTER_COLOR);
     return row;
   });
-  sheet.getRange(2, FIRST_CHAPTER_COLUMN, BOOKS.length, MAX_CHAPTERS).setBackgrounds(backgrounds).setNumberFormat(';;;');
+  sheet.getRange(2, FIRST_CHAPTER_COLUMN, BOOKS.length, MAX_CHAPTERS).setBackgrounds(backgrounds);
   BOOKS.forEach((book, index) => {
     sheet.getRange(index + 2, FIRST_CHAPTER_COLUMN, 1, book[1])
       .setBorder(true, true, true, true, true, false, BORDER_COLOR, SpreadsheetApp.BorderStyle.SOLID);
@@ -509,9 +509,14 @@ function createTrackerSheet_(ss) {
   return sheet;
 }
 
-function countRead_(grid) {
+// 흰색이 아닌 칸은 읽은 칸이다. 시트에서 직접 칠하거나 지워도 그대로 반영된다.
+function isReadColor_(color) {
+  return String(color).toLowerCase() !== EMPTY_CELL_COLOR;
+}
+
+function countRead_(backgrounds) {
   return BOOKS.reduce((sum, book, index) => {
-    return sum + grid[index].slice(0, book[1]).filter(value => value !== '').length;
+    return sum + backgrounds[index].slice(0, book[1]).filter(isReadColor_).length;
   }, 0);
 }
 
