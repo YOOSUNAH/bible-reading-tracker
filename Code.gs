@@ -43,6 +43,7 @@ const BOOKS = [
 ];
 const MAX_CHAPTERS = Math.max.apply(null, BOOKS.map(book => book[1]));
 const OLD_TESTAMENT_BOOK_COUNT = 39; // 창세기~말라기
+const BOOK_COLUMN_WIDTH = 170;
 
 // 날짜 다음에 "책 시작~끝"을 쓰고, 하루에 여러 권이면 쉼표로 나눈다. 줄이 없는 날은 쉬는 날이다.
 const READING_PLAN = `
@@ -415,6 +416,7 @@ function loadDay(date) {
   const day = date || today;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('날짜 형식이 잘못됐습니다: ' + date);
   const sheet = getTrackerSheet_();
+  syncBookLabels_(sheet);
   const backgrounds = sheet.getRange(2, FIRST_CHAPTER_COLUMN, BOOKS.length, MAX_CHAPTERS).getBackgrounds();
   const readings = (parseReadingPlan_(READING_PLAN)[day] || []).map(portion => {
     const book = findBook_(portion.book);
@@ -489,7 +491,7 @@ function createTrackerSheet_(ss) {
   for (let number = 1; number <= MAX_CHAPTERS; number++) header.push(number);
   sheet.getRange(1, 1, 1, totalColumns).setValues([header])
     .setFontSize(9).setFontWeight('bold').setHorizontalAlignment('center').setBackground('#f8fafc');
-  sheet.getRange(2, 1, BOOKS.length, 1).setValues(BOOKS.map(book => [book[0]])).setFontWeight('bold');
+  sheet.getRange(2, 1, BOOKS.length, 1).setValues(bookLabels_()).setFontWeight('bold');
 
   const backgrounds = BOOKS.map(book => {
     const row = [];
@@ -502,7 +504,7 @@ function createTrackerSheet_(ss) {
       .setBorder(true, true, true, true, true, false, BORDER_COLOR, SpreadsheetApp.BorderStyle.SOLID);
   });
 
-  sheet.setColumnWidth(1, 120);
+  sheet.setColumnWidth(1, BOOK_COLUMN_WIDTH);
   sheet.setColumnWidths(FIRST_CHAPTER_COLUMN, MAX_CHAPTERS, 28);
   sheet.setRowHeights(2, BOOKS.length, 24);
   sheet.setFrozenRows(1);
@@ -515,6 +517,16 @@ function isReadColor_(color) {
   return String(color).toLowerCase() !== EMPTY_CELL_COLOR;
 }
 
+// 책 이름 칸을 '구약 · 창세기'처럼 맞춘다. 구약·신약 표시 전에 만든 통독표도 처음 열 때 한 번 바뀐다.
+function syncBookLabels_(sheet) {
+  const labels = bookLabels_();
+  const range = sheet.getRange(2, 1, BOOKS.length, 1);
+  const current = range.getValues();
+  if (current.every((row, index) => row[0] === labels[index][0])) return;
+  range.setValues(labels);
+  sheet.setColumnWidth(1, BOOK_COLUMN_WIDTH);
+}
+
 function countRead_(backgrounds) {
   return BOOKS.reduce((sum, book, index) => {
     return sum + backgrounds[index].slice(0, book[1]).filter(isReadColor_).length;
@@ -525,6 +537,14 @@ function countRead_(backgrounds) {
 // 읽기 계획 (순수 함수)
 // ==============================================
 
+function testament_(index) {
+  return index < OLD_TESTAMENT_BOOK_COUNT ? '구약' : '신약';
+}
+
+function bookLabels_() {
+  return BOOKS.map((book, index) => [testament_(index) + ' · ' + book[0]]);
+}
+
 function findBook_(name) {
   const index = BOOKS.findIndex(book => book[0] === name);
   if (index < 0) return null;
@@ -532,7 +552,7 @@ function findBook_(name) {
     index: index,
     name: BOOKS[index][0],
     chapters: BOOKS[index][1],
-    testament: index < OLD_TESTAMENT_BOOK_COUNT ? '구약' : '신약',
+    testament: testament_(index),
     color: GROUP_COLORS[BOOKS[index][2]]
   };
 }

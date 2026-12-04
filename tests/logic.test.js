@@ -77,6 +77,11 @@ test('책이 구약인지 신약인지 알려준다', () => {
   assert.equal(code.findBook_('말라기').testament, '구약');
   assert.equal(code.findBook_('마태복음').testament, '신약');
   assert.equal(code.findBook_('요한계시록').testament, '신약');
+  const labels = code.bookLabels_().map(row => row[0]);
+  assert.equal(labels[0], '구약 · 창세기');
+  assert.equal(labels[38], '구약 · 말라기');
+  assert.equal(labels[39], '신약 · 마태복음');
+  assert.equal(labels.length, 66);
 });
 
 test('장의 시트 칸 위치를 계산하고 없는 장은 거부한다', () => {
