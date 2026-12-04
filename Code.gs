@@ -433,10 +433,10 @@ function loadDay(date) {
   };
 }
 
-// chapters: [{ book: '골로새서', chapter: 1 }]. 읽은 칸에는 읽은 시각을 넣고(숫자 서식으로 숨김) 색을 칠한다.
-function markChapters(chapters, read) {
-  if (!Array.isArray(chapters) || chapters.length === 0) throw new Error('체크할 장이 없습니다.');
-  const cells = chapters.map(item => chapterCell_(item.book, item.chapter));
+// changes: [{ book: '골로새서', chapter: 1, read: true }]. 읽은 칸에는 읽은 시각을 넣고(숫자 서식으로 숨김) 색을 칠한다.
+function markChapters(changes) {
+  if (!Array.isArray(changes) || changes.length === 0) throw new Error('체크할 장이 없습니다.');
+  const cells = changes.map(item => Object.assign(chapterCell_(item.book, item.chapter), { read: item.read === true }));
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -444,7 +444,7 @@ function markChapters(chapters, read) {
     const now = new Date();
     cells.forEach(cell => {
       const range = sheet.getRange(cell.row, cell.column);
-      if (read) {
+      if (cell.read) {
         range.setValue(now).setBackground(cell.color);
       } else {
         range.clearContent().setBackground(EMPTY_CELL_COLOR);
@@ -733,15 +733,18 @@ function getHtmlContent() {
     let currentDate = null; // 화면에 보이는 날짜
     let day = null;        // currentDate의 분량. 불러오는 동안은 null
     let totals = null;     // 올해 진도와 통독표 주소
-    let saving = false;
     let requestCount = 0;  // 날짜를 빠르게 넘길 때 늦게 도착한 이전 응답을 버리기 위한 번호
+    let loadWaiting = false; // 저장이 끝나면 불러올 날짜가 있다
+    // 누른 장은 화면에 바로 반영하고, 저장은 뒤에서 한 번에 하나씩 보낸다. 버튼을 잠그지 않기 위해서다.
+    const pending = new Map(); // '책 장' -> { book, chapter, read }. 아직 보내지 않은 변경
+    let sending = false;
 
     function render() {
       document.getElementById('date').textContent = currentDate ? dateLabel(currentDate) : '';
       document.getElementById('title').textContent = currentDate ? dayTitle(currentDate, today) : '오늘의 성경통독';
       document.getElementById('today-button').hidden = !currentDate || currentDate === today;
       ['prev-day', 'next-day', 'today-button'].forEach(id => {
-        document.getElementById(id).disabled = !currentDate || saving;
+        document.getElementById(id).disabled = !currentDate;
       });
 
       const container = document.getElementById('readings');
@@ -764,13 +767,17 @@ function getHtmlContent() {
           ? (currentDate === today ? '오늘' : '이날') + ' 분량을 다 읽었어요 🎉'
           : readCount + ' / ' + chapters.length + '장 읽었어요';
       }
+      renderFooter();
+    }
 
+    // 저장이 끝날 때는 이 부분만 다시 그린다. 장 버튼을 다시 만들면 누르는 도중의 클릭이 사라질 수 있다.
+    function renderFooter() {
       document.getElementById('footer').hidden = !totals;
-      if (totals) {
-        document.getElementById('progress').textContent =
-          '올해 ' + totals.readCount.toLocaleString() + ' / ' + totals.totalCount.toLocaleString() + '장';
-        document.getElementById('sheet-link').href = totals.sheetUrl;
-      }
+      if (!totals) return;
+      document.getElementById('progress').textContent =
+        '올해 ' + totals.readCount.toLocaleString() + ' / ' + totals.totalCount.toLocaleString() + '장' +
+        (sending || pending.size > 0 ? ' · 저장 중…' : '');
+      document.getElementById('sheet-link').href = totals.sheetUrl;
     }
 
     function messageCard(text) {
@@ -800,20 +807,28 @@ function getHtmlContent() {
         button.className = 'chapter' + (chapter.read ? ' read' : '');
         button.textContent = chapter.number + '장';
         button.setAttribute('aria-pressed', String(chapter.read));
-        button.disabled = saving;
-        button.addEventListener('click', () => save(reading.book, chapter));
+        button.addEventListener('click', () => toggle(reading.book, chapter));
         grid.appendChild(button);
       });
       card.append(title, grid);
       return card;
     }
 
+    // 저장 중에 날짜를 넘기면, 저장이 끝난 뒤에 불러와야 방금 체크한 칸이 반영된 상태를 받는다.
     function load(date) {
-      const request = ++requestCount;
+      requestCount++;
       currentDate = date;
       day = null;
       setStatus('');
       render();
+      loadWaiting = true;
+      fetchDay();
+    }
+
+    function fetchDay() {
+      if (!loadWaiting || sending || pending.size > 0) return;
+      loadWaiting = false;
+      const request = requestCount;
       google.script.run
         .withSuccessHandler(data => {
           if (request !== requestCount) return;
@@ -829,31 +844,43 @@ function getHtmlContent() {
           document.getElementById('readings').replaceChildren();
           setStatus('불러오지 못했어요. 새로고침해 주세요. (' + error.message + ')');
         })
-        .loadDay(date);
+        .loadDay(currentDate);
     }
 
-    // 화면을 먼저 바꾸고, 저장이 끝날 때까지 버튼을 잠가 순서가 뒤바뀌지 않게 한다.
-    function save(book, chapter) {
-      if (saving) return;
-      const read = !chapter.read;
-      chapter.read = read;
-      totals.readCount += read ? 1 : -1;
-      saving = true;
+    function toggle(book, chapter) {
+      chapter.read = !chapter.read;
+      totals.readCount += chapter.read ? 1 : -1;
+      pending.set(book + ' ' + chapter.number, { book: book, chapter: chapter.number, read: chapter.read });
       setStatus('');
       render();
+      sendPending();
+    }
+
+    function sendPending() {
+      if (sending || pending.size === 0) {
+        renderFooter();
+        fetchDay();
+        return;
+      }
+      const changes = Array.from(pending.values());
+      pending.clear();
+      sending = true;
+      renderFooter();
       google.script.run
         .withSuccessHandler(() => {
-          saving = false;
-          render();
+          sending = false;
+          sendPending();
         })
         .withFailureHandler(error => {
-          chapter.read = !read;
-          totals.readCount -= read ? 1 : -1;
-          saving = false;
-          render();
-          setStatus('저장하지 못했어요. 다시 눌러 주세요. (' + error.message + ')');
+          // 무엇이 저장됐는지 알 수 없으니, 보내지 못한 변경은 버리고 시트의 상태를 다시 불러온다.
+          sending = false;
+          pending.clear();
+          setStatus('저장하지 못했어요. 시트 상태를 다시 불러왔으니 확인해 주세요. (' + error.message + ')');
+          requestCount++;
+          loadWaiting = true;
+          sendPending();
         })
-        .markChapters([{ book: book, chapter: chapter.number }], read);
+        .markChapters(changes);
     }
 
     function setStatus(message) {
