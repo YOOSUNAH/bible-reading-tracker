@@ -42,6 +42,7 @@ const BOOKS = [
   ['유다서', 1, '서신서'], ['요한계시록', 22, '계시록']
 ];
 const MAX_CHAPTERS = Math.max.apply(null, BOOKS.map(book => book[1]));
+const OLD_TESTAMENT_BOOK_COUNT = 39; // 창세기~말라기
 
 // 날짜 다음에 "책 시작~끝"을 쓰고, 하루에 여러 권이면 쉼표로 나눈다. 줄이 없는 날은 쉬는 날이다.
 const READING_PLAN = `
@@ -421,7 +422,7 @@ function loadDay(date) {
     for (let number = portion.start; number <= portion.end; number++) {
       chapters.push({ number: number, read: isReadColor_(backgrounds[book.index][number - 1]) });
     }
-    return { book: book.name, color: book.color, chapters: chapters };
+    return { book: book.name, testament: book.testament, color: book.color, chapters: chapters };
   });
   return {
     date: day,
@@ -527,7 +528,13 @@ function countRead_(backgrounds) {
 function findBook_(name) {
   const index = BOOKS.findIndex(book => book[0] === name);
   if (index < 0) return null;
-  return { index: index, name: BOOKS[index][0], chapters: BOOKS[index][1], color: GROUP_COLORS[BOOKS[index][2]] };
+  return {
+    index: index,
+    name: BOOKS[index][0],
+    chapters: BOOKS[index][1],
+    testament: index < OLD_TESTAMENT_BOOK_COUNT ? '구약' : '신약',
+    color: GROUP_COLORS[BOOKS[index][2]]
+  };
 }
 
 function chapterCell_(bookName, chapter) {
@@ -648,7 +655,15 @@ function getHtmlContent() {
       border: 1px solid var(--border);
       border-radius: 14px;
     }
-    .book { margin: 0 0 12px; font-size: 18px; font-weight: 800; }
+    .book { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 18px; font-weight: 800; }
+    .testament {
+      padding: 2px 8px;
+      background: var(--book-color);
+      border-radius: 999px;
+      color: #0f172a;
+      font-size: 12px;
+      font-weight: 700;
+    }
     .chapters { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
     .chapter {
       min-height: 48px;
@@ -798,7 +813,10 @@ function getHtmlContent() {
       const last = reading.chapters[reading.chapters.length - 1].number;
       const title = document.createElement('h2');
       title.className = 'book';
-      title.textContent = reading.book + ' ' + (first === last ? first : first + '~' + last) + '장';
+      const testament = document.createElement('span');
+      testament.className = 'testament';
+      testament.textContent = reading.testament;
+      title.append(testament, reading.book + ' ' + (first === last ? first : first + '~' + last) + '장');
       const grid = document.createElement('div');
       grid.className = 'chapters';
       reading.chapters.forEach(chapter => {

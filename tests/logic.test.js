@@ -72,6 +72,13 @@ test('계획 형식이 잘못되면 그 줄을 알려준다', () => {
   assert.throws(() => code.parseReadingPlan_('1월 1일 창세기 1~3'), /1월 1일/);
 });
 
+test('책이 구약인지 신약인지 알려준다', () => {
+  assert.equal(code.findBook_('창세기').testament, '구약');
+  assert.equal(code.findBook_('말라기').testament, '구약');
+  assert.equal(code.findBook_('마태복음').testament, '신약');
+  assert.equal(code.findBook_('요한계시록').testament, '신약');
+});
+
 test('장의 시트 칸 위치를 계산하고 없는 장은 거부한다', () => {
   assert.deepEqual(plain(code.chapterCell_('창세기', 1)), { row: 2, column: 2, color: '#f9a8d4' });
   assert.deepEqual(plain(code.chapterCell_('요한계시록', 22)), { row: 67, column: 23, color: '#5eead4' });
