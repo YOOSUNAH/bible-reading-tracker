@@ -77,17 +77,15 @@ test('책이 구약인지 신약인지 알려준다', () => {
   assert.equal(code.findBook_('말라기').testament, '구약');
   assert.equal(code.findBook_('마태복음').testament, '신약');
   assert.equal(code.findBook_('요한계시록').testament, '신약');
-  const labels = code.bookLabels_().map(row => row[0]);
-  assert.equal(labels[0], '구약 · 창세기');
-  assert.equal(labels[38], '구약 · 말라기');
-  assert.equal(labels[39], '신약 · 마태복음');
-  assert.equal(labels.length, 66);
 });
 
 test('장의 시트 칸 위치를 계산하고 없는 장은 거부한다', () => {
-  assert.deepEqual(plain(code.chapterCell_('창세기', 1)), { row: 2, column: 2, color: '#f9a8d4' });
-  assert.deepEqual(plain(code.chapterCell_('요한계시록', 22)), { row: 67, column: 23, color: '#5eead4' });
-  assert.deepEqual(plain(code.chapterCell_('시편', 150)), { row: 20, column: 151, color: '#fde047' });
+  // 2행 '구약', 3~41행 구약 39권, 42행 '신약', 43~69행 신약 27권
+  assert.deepEqual(plain(code.chapterCell_('창세기', 1)), { row: 3, column: 2, color: '#f9a8d4' });
+  assert.deepEqual(plain(code.chapterCell_('시편', 150)), { row: 21, column: 151, color: '#fde047' });
+  assert.deepEqual(plain(code.chapterCell_('말라기', 4)), { row: 41, column: 5, color: '#86efac' });
+  assert.deepEqual(plain(code.chapterCell_('마태복음', 1)), { row: 43, column: 2, color: '#7dd3fc' });
+  assert.deepEqual(plain(code.chapterCell_('요한계시록', 22)), { row: 69, column: 23, color: '#5eead4' });
   assert.throws(() => code.chapterCell_('유다서', 2), /없는 장/);
   assert.throws(() => code.chapterCell_('창세기', '1.5'), /없는 장/);
   assert.throws(() => code.chapterCell_('없는책', 1), /없는 장/);

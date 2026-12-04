@@ -11,6 +11,7 @@ const FIRST_CHAPTER_COLUMN = 2; // A열은 책 이름
 const EMPTY_CELL_COLOR = '#ffffff';
 const NO_CHAPTER_COLOR = '#f1f5f9'; // 그 책에 없는 장
 const BORDER_COLOR = '#cbd5e1';
+const SECTION_COLOR = '#e2e8f0'; // '구약', '신약' 제목 줄
 
 // 읽은 칸은 책 묶음마다 다른 형광펜 색으로 칠한다.
 const GROUP_COLORS = {
@@ -43,7 +44,10 @@ const BOOKS = [
 ];
 const MAX_CHAPTERS = Math.max.apply(null, BOOKS.map(book => book[1]));
 const OLD_TESTAMENT_BOOK_COUNT = 39; // 창세기~말라기
-const BOOK_COLUMN_WIDTH = 170;
+// 1행은 장 번호, 2행은 '구약', 그 아래 구약 39권, 그다음 '신약' 줄과 신약 27권.
+const OLD_TESTAMENT_ROW = 2;
+const NEW_TESTAMENT_ROW = OLD_TESTAMENT_ROW + OLD_TESTAMENT_BOOK_COUNT + 1;
+const LAST_ROW = NEW_TESTAMENT_ROW + BOOKS.length - OLD_TESTAMENT_BOOK_COUNT;
 
 // 날짜 다음에 "책 시작~끝"을 쓰고, 하루에 여러 권이면 쉼표로 나눈다. 줄이 없는 날은 쉬는 날이다.
 const READING_PLAN = `
@@ -416,8 +420,7 @@ function loadDay(date) {
   const day = date || today;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('날짜 형식이 잘못됐습니다: ' + date);
   const sheet = getTrackerSheet_();
-  syncBookLabels_(sheet);
-  const backgrounds = sheet.getRange(2, FIRST_CHAPTER_COLUMN, BOOKS.length, MAX_CHAPTERS).getBackgrounds();
+  const backgrounds = bookBackgrounds_(sheet);
   const readings = (parseReadingPlan_(READING_PLAN)[day] || []).map(portion => {
     const book = findBook_(portion.book);
     const chapters = [];
@@ -465,66 +468,92 @@ function markChapters(changes) {
 function getTrackerSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(TRACKER_SHEET_NAME);
-  if (sheet) return sheet;
+  if (sheet && hasSectionRows_(sheet)) return sheet;
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    return ss.getSheetByName(TRACKER_SHEET_NAME) || createTrackerSheet_(ss);
+    const current = ss.getSheetByName(TRACKER_SHEET_NAME);
+    if (!current) return createTrackerSheet_(ss);
+    if (!hasSectionRows_(current)) addSectionRows_(current);
+    return current;
   } finally {
     lock.releaseLock();
   }
+}
+
+function hasSectionRows_(sheet) {
+  return sheet.getRange(OLD_TESTAMENT_ROW, 1).getValue() === '구약';
 }
 
 // 왼쪽은 책 이름, 오른쪽은 1장부터 150장까지. 책에 없는 장은 회색으로 막아 둔다.
 function createTrackerSheet_(ss) {
   const sheet = ss.insertSheet(TRACKER_SHEET_NAME, 0);
   const totalColumns = FIRST_CHAPTER_COLUMN + MAX_CHAPTERS - 1;
-  const totalRows = BOOKS.length + 1;
   if (sheet.getMaxColumns() < totalColumns) {
     sheet.insertColumnsAfter(sheet.getMaxColumns(), totalColumns - sheet.getMaxColumns());
   }
-  if (sheet.getMaxRows() > totalRows) {
-    sheet.deleteRows(totalRows + 1, sheet.getMaxRows() - totalRows);
+  if (sheet.getMaxRows() > LAST_ROW) {
+    sheet.deleteRows(LAST_ROW + 1, sheet.getMaxRows() - LAST_ROW);
   }
 
   const header = ['성경'];
   for (let number = 1; number <= MAX_CHAPTERS; number++) header.push(number);
   sheet.getRange(1, 1, 1, totalColumns).setValues([header])
     .setFontSize(9).setFontWeight('bold').setHorizontalAlignment('center').setBackground('#f8fafc');
-  sheet.getRange(2, 1, BOOKS.length, 1).setValues(bookLabels_()).setFontWeight('bold');
 
   const backgrounds = BOOKS.map(book => {
     const row = [];
     for (let number = 1; number <= MAX_CHAPTERS; number++) row.push(number <= book[1] ? EMPTY_CELL_COLOR : NO_CHAPTER_COLOR);
     return row;
   });
-  sheet.getRange(2, FIRST_CHAPTER_COLUMN, BOOKS.length, MAX_CHAPTERS).setBackgrounds(backgrounds);
   BOOKS.forEach((book, index) => {
-    sheet.getRange(index + 2, FIRST_CHAPTER_COLUMN, 1, book[1])
+    sheet.getRange(bookRow_(index), FIRST_CHAPTER_COLUMN, 1, MAX_CHAPTERS).setBackgrounds([backgrounds[index]]);
+    sheet.getRange(bookRow_(index), FIRST_CHAPTER_COLUMN, 1, book[1])
       .setBorder(true, true, true, true, true, false, BORDER_COLOR, SpreadsheetApp.BorderStyle.SOLID);
   });
+  writeBookColumn_(sheet);
 
-  sheet.setColumnWidth(1, BOOK_COLUMN_WIDTH);
   sheet.setColumnWidths(FIRST_CHAPTER_COLUMN, MAX_CHAPTERS, 28);
-  sheet.setRowHeights(2, BOOKS.length, 24);
+  sheet.setRowHeights(2, LAST_ROW - 1, 24);
   sheet.setFrozenRows(1);
   sheet.setFrozenColumns(1);
   return sheet;
 }
 
+// '구약', '신약' 줄이 없던 예전 통독표에 두 줄을 끼워 넣는다. 칠해 둔 칸은 줄째로 밀려 그대로 남는다.
+function addSectionRows_(sheet) {
+  sheet.insertRowBefore(OLD_TESTAMENT_ROW);
+  sheet.insertRowBefore(NEW_TESTAMENT_ROW);
+  sheet.setRowHeight(OLD_TESTAMENT_ROW, 24);
+  sheet.setRowHeight(NEW_TESTAMENT_ROW, 24);
+  writeBookColumn_(sheet);
+}
+
+// A열의 '구약', 책 이름들, '신약', 책 이름들을 쓰고 제목 줄을 칠한다.
+function writeBookColumn_(sheet) {
+  const labels = [];
+  for (let row = OLD_TESTAMENT_ROW; row <= LAST_ROW; row++) labels.push(['']);
+  labels[0] = ['구약'];
+  labels[NEW_TESTAMENT_ROW - OLD_TESTAMENT_ROW] = ['신약'];
+  BOOKS.forEach((book, index) => { labels[bookRow_(index) - OLD_TESTAMENT_ROW] = [book[0]]; });
+  sheet.getRange(OLD_TESTAMENT_ROW, 1, labels.length, 1).setValues(labels)
+    .setFontSize(10).setFontWeight('bold').setHorizontalAlignment('left');
+  sheet.setColumnWidth(1, 120);
+  const totalColumns = FIRST_CHAPTER_COLUMN + MAX_CHAPTERS - 1;
+  [OLD_TESTAMENT_ROW, NEW_TESTAMENT_ROW].forEach(row => {
+    sheet.getRange(row, 1, 1, totalColumns).setBackground(SECTION_COLOR);
+  });
+}
+
+// 책 순서대로 그 책 줄의 칸 색들을 돌려준다. 제목 줄은 건너뛴다.
+function bookBackgrounds_(sheet) {
+  const rows = sheet.getRange(OLD_TESTAMENT_ROW, FIRST_CHAPTER_COLUMN, LAST_ROW - OLD_TESTAMENT_ROW + 1, MAX_CHAPTERS).getBackgrounds();
+  return BOOKS.map((book, index) => rows[bookRow_(index) - OLD_TESTAMENT_ROW]);
+}
+
 // 흰색이 아닌 칸은 읽은 칸이다. 시트에서 직접 칠하거나 지워도 그대로 반영된다.
 function isReadColor_(color) {
   return String(color).toLowerCase() !== EMPTY_CELL_COLOR;
-}
-
-// 책 이름 칸을 '구약 · 창세기'처럼 맞춘다. 구약·신약 표시 전에 만든 통독표도 처음 열 때 한 번 바뀐다.
-function syncBookLabels_(sheet) {
-  const labels = bookLabels_();
-  const range = sheet.getRange(2, 1, BOOKS.length, 1);
-  const current = range.getValues();
-  if (current.every((row, index) => row[0] === labels[index][0])) return;
-  range.setValues(labels);
-  sheet.setColumnWidth(1, BOOK_COLUMN_WIDTH);
 }
 
 function countRead_(backgrounds) {
@@ -541,8 +570,8 @@ function testament_(index) {
   return index < OLD_TESTAMENT_BOOK_COUNT ? '구약' : '신약';
 }
 
-function bookLabels_() {
-  return BOOKS.map((book, index) => [testament_(index) + ' · ' + book[0]]);
+function bookRow_(index) {
+  return index < OLD_TESTAMENT_BOOK_COUNT ? OLD_TESTAMENT_ROW + 1 + index : NEW_TESTAMENT_ROW + 1 + index - OLD_TESTAMENT_BOOK_COUNT;
 }
 
 function findBook_(name) {
@@ -563,7 +592,7 @@ function chapterCell_(bookName, chapter) {
   if (!book || !Number.isInteger(number) || number < 1 || number > book.chapters) {
     throw new Error('없는 장입니다: ' + bookName + ' ' + chapter);
   }
-  return { row: book.index + 2, column: FIRST_CHAPTER_COLUMN + number - 1, color: book.color };
+  return { row: bookRow_(book.index), column: FIRST_CHAPTER_COLUMN + number - 1, color: book.color };
 }
 
 // { '2026-12-05': [{ book: '골로새서', start: 1, end: 4 }] }
