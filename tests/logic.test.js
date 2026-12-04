@@ -91,10 +91,3 @@ test('날짜를 요일과 함께 보여준다', () => {
   assert.equal(client.dateLabel('2026-12-05'), '12월 5일 토요일');
   assert.equal(client.dateLabel('2026-01-01'), '1월 1일 목요일');
 });
-
-test('오늘 기준으로 제목을 붙인다', () => {
-  assert.equal(client.dayTitle('2026-12-05', '2026-12-05'), '오늘의 성경통독');
-  assert.equal(client.dayTitle('2026-12-04', '2026-12-05'), '어제의 성경통독');
-  assert.equal(client.dayTitle('2026-12-06', '2026-12-05'), '내일의 성경통독');
-  assert.equal(client.dayTitle('2026-12-01', '2026-12-05'), '12월 1일의 성경통독');
-});

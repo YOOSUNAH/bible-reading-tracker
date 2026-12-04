@@ -425,7 +425,6 @@ function loadDay(date) {
   });
   return {
     date: day,
-    today: today,
     readings: readings,
     readCount: countRead_(grid),
     totalCount: BOOKS.reduce((sum, book) => sum + book[1], 0),
@@ -615,8 +614,10 @@ function getHtmlContent() {
     .day-body { grid-row: 2; }
     .footer { grid-row: 3; }
     .status { grid-row: 4; }
-    .date { display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--muted); }
-    .today-button { padding: 2px 10px; background: transparent; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
+    .date { min-height: 20px; margin: 0; font-size: 14px; font-weight: 700; color: var(--muted); }
+    .verse { margin: 12px 0; padding-left: 12px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 14px; line-height: 1.6; }
+    .verse p { margin: 0; }
+    .verse cite { display: block; margin-top: 2px; font-size: 12px; font-style: normal; font-weight: 700; }
     h1 { margin: 0; font-size: 24px; font-weight: 800; }
     .nav-button {
       grid-row: 2;
@@ -658,7 +659,7 @@ function getHtmlContent() {
     }
     .chapter.read { background: var(--book-color); border: 1.5px solid var(--book-color); color: #0f172a; }
     .chapter:active, .nav-button:active { transform: scale(0.97); }
-    .chapter:focus-visible, .nav-button:focus-visible, .today-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .chapter:focus-visible, .nav-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .rest { margin: 0; color: var(--muted); }
     /* 그날 분량을 모두 체크해야 완료 색으로 바뀌는 진행 표시 */
     .day-status {
@@ -691,8 +692,13 @@ function getHtmlContent() {
 <body>
   <main>
     <header>
-      <p class="date"><span id="date"></span><button class="today-button" id="today-button" type="button" hidden>오늘로</button></p>
-      <h1 id="title">오늘의 성경통독</h1>
+      <p class="date" id="date"></p>
+      <blockquote class="verse">
+        <p>오늘 우리에게 일용할 양식을 주시옵고</p>
+        <p lang="en">Give us today our daily bread.</p>
+        <cite>마태복음 6장 11절</cite>
+      </blockquote>
+      <h1>성경통독</h1>
     </header>
     <button class="nav-button" id="prev-day" type="button" aria-label="전날">‹</button>
     <div class="day-body">
@@ -719,17 +725,8 @@ function getHtmlContent() {
       const weekday = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay();
       return parts[1] + '월 ' + parts[2] + '일 ' + '일월화수목금토'[weekday] + '요일';
     }
-
-    function dayTitle(date, today) {
-      if (date === today) return '오늘의 성경통독';
-      if (date === shiftDate(today, -1)) return '어제의 성경통독';
-      if (date === shiftDate(today, 1)) return '내일의 성경통독';
-      const parts = date.split('-').map(Number);
-      return parts[1] + '월 ' + parts[2] + '일의 성경통독';
-    }
   </script>
   <script>
-    let today = null;      // 서버(한국 시간) 기준 오늘
     let currentDate = null; // 화면에 보이는 날짜
     let day = null;        // currentDate의 분량. 불러오는 동안은 null
     let totals = null;     // 올해 진도와 통독표 주소
@@ -741,9 +738,7 @@ function getHtmlContent() {
 
     function render() {
       document.getElementById('date').textContent = currentDate ? dateLabel(currentDate) : '';
-      document.getElementById('title').textContent = currentDate ? dayTitle(currentDate, today) : '오늘의 성경통독';
-      document.getElementById('today-button').hidden = !currentDate || currentDate === today;
-      ['prev-day', 'next-day', 'today-button'].forEach(id => {
+      ['prev-day', 'next-day'].forEach(id => {
         document.getElementById(id).disabled = !currentDate;
       });
 
@@ -764,7 +759,7 @@ function getHtmlContent() {
         dayStatus.hidden = false;
         dayStatus.classList.toggle('complete', complete);
         dayStatus.textContent = complete
-          ? (currentDate === today ? '오늘' : '이날') + ' 분량을 다 읽었어요 🎉'
+          ? '오늘의 일용할 양식을 다 먹었어요!'
           : readCount + ' / ' + chapters.length + '장 읽었어요';
       }
       renderFooter();
@@ -832,7 +827,6 @@ function getHtmlContent() {
       google.script.run
         .withSuccessHandler(data => {
           if (request !== requestCount) return;
-          today = data.today;
           currentDate = data.date;
           day = data;
           totals = { readCount: data.readCount, totalCount: data.totalCount, sheetUrl: data.sheetUrl };
@@ -889,7 +883,6 @@ function getHtmlContent() {
 
     document.getElementById('prev-day').addEventListener('click', () => load(shiftDate(currentDate, -1)));
     document.getElementById('next-day').addEventListener('click', () => load(shiftDate(currentDate, 1)));
-    document.getElementById('today-button').addEventListener('click', () => load(today));
     load(null);
   </script>
 </body>
