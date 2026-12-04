@@ -11,6 +11,14 @@ vm.runInContext(source + '\nglobalThis.BOOKS = BOOKS; globalThis.READING_PLAN = 
 const plain = value => JSON.parse(JSON.stringify(value));
 const plan = code.parseReadingPlan_(code.READING_PLAN);
 
+function loadPureLogic(html) {
+  const match = html.match(/<script id="pure-logic">([\s\S]*?)<\/script>/);
+  const context = vm.createContext({});
+  vm.runInContext(match[1], context);
+  return context;
+}
+const client = loadPureLogic(code.getHtmlContent());
+
 test('66권 1189장이다', () => {
   assert.equal(code.BOOKS.length, 66);
   assert.equal(code.BOOKS.reduce((sum, book) => sum + book[1], 0), 1189);
@@ -73,7 +81,20 @@ test('장의 시트 칸 위치를 계산하고 없는 장은 거부한다', () =
   assert.throws(() => code.chapterCell_('없는책', 1), /없는 장/);
 });
 
+test('날짜를 하루씩 넘긴다', () => {
+  assert.equal(client.shiftDate('2026-12-05', -1), '2026-12-04');
+  assert.equal(client.shiftDate('2026-03-01', -1), '2026-02-28');
+  assert.equal(client.shiftDate('2026-12-31', 1), '2027-01-01');
+});
+
 test('날짜를 요일과 함께 보여준다', () => {
-  assert.equal(code.dateLabel_('2026-12-05'), '12월 5일 토요일');
-  assert.equal(code.dateLabel_('2026-01-01'), '1월 1일 목요일');
+  assert.equal(client.dateLabel('2026-12-05'), '12월 5일 토요일');
+  assert.equal(client.dateLabel('2026-01-01'), '1월 1일 목요일');
+});
+
+test('오늘 기준으로 제목을 붙인다', () => {
+  assert.equal(client.dayTitle('2026-12-05', '2026-12-05'), '오늘의 성경통독');
+  assert.equal(client.dayTitle('2026-12-04', '2026-12-05'), '어제의 성경통독');
+  assert.equal(client.dayTitle('2026-12-06', '2026-12-05'), '내일의 성경통독');
+  assert.equal(client.dayTitle('2026-12-01', '2026-12-05'), '12월 1일의 성경통독');
 });

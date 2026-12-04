@@ -408,11 +408,14 @@ function doGet(e) {
 // 화면에서 호출하는 함수
 // ==============================================
 
-function loadToday() {
-  const sheet = getTrackerSheet_();
+// date: 'yyyy-MM-dd'. 비우면 오늘(한국 시간)을 불러온다.
+function loadDay(date) {
   const today = Utilities.formatDate(new Date(), TIME_ZONE, 'yyyy-MM-dd');
+  const day = date || today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('날짜 형식이 잘못됐습니다: ' + date);
+  const sheet = getTrackerSheet_();
   const grid = sheet.getRange(2, FIRST_CHAPTER_COLUMN, BOOKS.length, MAX_CHAPTERS).getValues();
-  const readings = (parseReadingPlan_(READING_PLAN)[today] || []).map(portion => {
+  const readings = (parseReadingPlan_(READING_PLAN)[day] || []).map(portion => {
     const book = findBook_(portion.book);
     const chapters = [];
     for (let number = portion.start; number <= portion.end; number++) {
@@ -421,7 +424,8 @@ function loadToday() {
     return { book: book.name, color: book.color, chapters: chapters };
   });
   return {
-    label: dateLabel_(today),
+    date: day,
+    today: today,
     readings: readings,
     readCount: countRead_(grid),
     totalCount: BOOKS.reduce((sum, book) => sum + book[1], 0),
@@ -553,12 +557,6 @@ function parsePortion_(text, line) {
   return { book: book.name, start: start, end: end };
 }
 
-function dateLabel_(dateString) {
-  const parts = dateString.split('-').map(Number);
-  const weekday = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay();
-  return parts[1] + '월 ' + parts[2] + '일 ' + '일월화수목금토'[weekday] + '요일';
-}
-
 // ==============================================
 // 화면
 // ==============================================
@@ -605,8 +603,24 @@ function getHtmlContent() {
       -webkit-tap-highlight-color: transparent;
     }
     main { max-width: 480px; margin: 0 auto; }
-    .date { margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--muted); }
-    h1 { margin: 0 0 20px; font-size: 24px; font-weight: 800; }
+    header { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+    .date { display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--muted); }
+    .today-button { padding: 2px 10px; background: transparent; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
+    h1 { margin: 0; font-size: 24px; font-weight: 800; }
+    .day-nav { display: flex; gap: 8px; }
+    .nav-button {
+      width: 44px;
+      height: 44px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      color: var(--text);
+      font: inherit;
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .nav-button:disabled { opacity: 0.5; cursor: default; }
     .card {
       margin-bottom: 12px;
       padding: 18px;
@@ -629,23 +643,23 @@ function getHtmlContent() {
       transition: transform 0.15s ease;
     }
     .chapter.read { background: var(--book-color); border: 1.5px solid var(--book-color); color: #0f172a; }
-    .chapter:active, .done-button:active { transform: scale(0.97); }
-    .chapter:focus-visible, .done-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .chapter:active, .nav-button:active { transform: scale(0.97); }
+    .chapter:focus-visible, .nav-button:focus-visible, .today-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .rest { margin: 0; color: var(--muted); }
-    .done-button {
-      width: 100%;
+    /* 그날 분량을 모두 체크해야 완료 색으로 바뀌는 진행 표시 */
+    .day-status {
+      display: flex;
+      align-items: center;
+      justify-content: center;
       min-height: 52px;
-      margin-top: 4px;
-      background: var(--accent);
-      border: 0;
+      margin: 4px 0 0;
+      border: 1.5px dashed var(--border);
       border-radius: 14px;
-      color: var(--accent-text);
-      font: inherit;
+      color: var(--muted);
       font-size: 16px;
       font-weight: 800;
-      cursor: pointer;
     }
-    .done-button:disabled { background: var(--border); color: var(--muted); cursor: default; }
+    .day-status.complete { background: var(--accent); border: 1.5px solid var(--accent); color: var(--accent-text); }
     .footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; font-size: 14px; color: var(--muted); }
     .footer a { color: var(--accent); font-weight: 700; text-decoration: none; }
     .status { min-height: 20px; margin-top: 12px; font-size: 14px; color: var(--error); }
@@ -654,10 +668,18 @@ function getHtmlContent() {
 </head>
 <body>
   <main>
-    <p class="date" id="date">&nbsp;</p>
-    <h1>오늘의 성경통독</h1>
-    <div id="readings"><p class="rest">불러오는 중…</p></div>
-    <button class="done-button" id="done-button" type="button" hidden></button>
+    <header>
+      <div>
+        <p class="date"><span id="date"></span><button class="today-button" id="today-button" type="button" hidden>오늘로</button></p>
+        <h1 id="title">오늘의 성경통독</h1>
+      </div>
+      <div class="day-nav">
+        <button class="nav-button" id="prev-day" type="button" aria-label="전날">‹</button>
+        <button class="nav-button" id="next-day" type="button" aria-label="다음 날">›</button>
+      </div>
+    </header>
+    <div id="readings"></div>
+    <p class="day-status" id="day-status" hidden></p>
     <div class="footer" id="footer" hidden>
       <span id="progress"></span>
       <a id="sheet-link" target="_blank" rel="noopener">통독표 보기 ↗</a>
@@ -665,77 +687,137 @@ function getHtmlContent() {
     <p class="status" id="status" role="status"></p>
   </main>
 
-  <script>
-    let state = null;
-    let saving = false;
-
-    function allChapters() {
-      const items = [];
-      state.readings.forEach(reading => {
-        reading.chapters.forEach(chapter => items.push({ book: reading.book, chapter: chapter }));
-      });
-      return items;
+  <script id="pure-logic">
+    // 날짜는 모두 'yyyy-MM-dd' 문자열로 다룬다.
+    function shiftDate(date, days) {
+      const parts = date.split('-').map(Number);
+      return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + days)).toISOString().slice(0, 10);
     }
 
+    function dateLabel(date) {
+      const parts = date.split('-').map(Number);
+      const weekday = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay();
+      return parts[1] + '월 ' + parts[2] + '일 ' + '일월화수목금토'[weekday] + '요일';
+    }
+
+    function dayTitle(date, today) {
+      if (date === today) return '오늘의 성경통독';
+      if (date === shiftDate(today, -1)) return '어제의 성경통독';
+      if (date === shiftDate(today, 1)) return '내일의 성경통독';
+      const parts = date.split('-').map(Number);
+      return parts[1] + '월 ' + parts[2] + '일의 성경통독';
+    }
+  </script>
+  <script>
+    let today = null;      // 서버(한국 시간) 기준 오늘
+    let currentDate = null; // 화면에 보이는 날짜
+    let day = null;        // currentDate의 분량. 불러오는 동안은 null
+    let totals = null;     // 올해 진도와 통독표 주소
+    let saving = false;
+    let requestCount = 0;  // 날짜를 빠르게 넘길 때 늦게 도착한 이전 응답을 버리기 위한 번호
+
     function render() {
-      document.getElementById('date').textContent = state.label;
-      const container = document.getElementById('readings');
-      container.replaceChildren();
-
-      if (state.readings.length === 0) {
-        const card = document.createElement('div');
-        card.className = 'card';
-        const message = document.createElement('p');
-        message.className = 'rest';
-        message.textContent = '오늘은 쉬는 날이에요 ☕';
-        card.appendChild(message);
-        container.appendChild(card);
-      }
-
-      state.readings.forEach(reading => {
-        const card = document.createElement('section');
-        card.className = 'card';
-        card.style.setProperty('--book-color', reading.color);
-        const first = reading.chapters[0].number;
-        const last = reading.chapters[reading.chapters.length - 1].number;
-        const title = document.createElement('h2');
-        title.className = 'book';
-        title.textContent = reading.book + ' ' + (first === last ? first : first + '~' + last) + '장';
-        const grid = document.createElement('div');
-        grid.className = 'chapters';
-        reading.chapters.forEach(chapter => {
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'chapter' + (chapter.read ? ' read' : '');
-          button.textContent = chapter.number + '장';
-          button.setAttribute('aria-pressed', String(chapter.read));
-          button.disabled = saving;
-          button.addEventListener('click', () => save([{ book: reading.book, chapter: chapter }], !chapter.read));
-          grid.appendChild(button);
-        });
-        card.append(title, grid);
-        container.appendChild(card);
+      document.getElementById('date').textContent = currentDate ? dateLabel(currentDate) : '';
+      document.getElementById('title').textContent = currentDate ? dayTitle(currentDate, today) : '오늘의 성경통독';
+      document.getElementById('today-button').hidden = !currentDate || currentDate === today;
+      ['prev-day', 'next-day', 'today-button'].forEach(id => {
+        document.getElementById(id).disabled = !currentDate || saving;
       });
 
-      const unread = allChapters().filter(item => !item.chapter.read);
-      const doneButton = document.getElementById('done-button');
-      doneButton.hidden = state.readings.length === 0;
-      doneButton.disabled = saving || unread.length === 0;
-      doneButton.textContent = unread.length === 0 ? '오늘 분량을 다 읽었어요 🎉' : '오늘 분량 다 읽었어요';
-      doneButton.onclick = () => save(unread, true);
+      const container = document.getElementById('readings');
+      container.replaceChildren();
+      const dayStatus = document.getElementById('day-status');
+      dayStatus.hidden = true;
 
-      document.getElementById('footer').hidden = false;
-      document.getElementById('progress').textContent =
-        '올해 ' + state.readCount.toLocaleString() + ' / ' + state.totalCount.toLocaleString() + '장';
-      document.getElementById('sheet-link').href = state.sheetUrl;
+      if (!day) {
+        container.appendChild(messageCard('불러오는 중…'));
+      } else if (day.readings.length === 0) {
+        container.appendChild(messageCard('이날은 쉬는 날이에요 ☕'));
+      } else {
+        day.readings.forEach(reading => container.appendChild(readingCard(reading)));
+        const chapters = day.readings.flatMap(reading => reading.chapters);
+        const readCount = chapters.filter(chapter => chapter.read).length;
+        const complete = readCount === chapters.length;
+        dayStatus.hidden = false;
+        dayStatus.classList.toggle('complete', complete);
+        dayStatus.textContent = complete
+          ? (currentDate === today ? '오늘' : '이날') + ' 분량을 다 읽었어요 🎉'
+          : readCount + ' / ' + chapters.length + '장 읽었어요';
+      }
+
+      document.getElementById('footer').hidden = !totals;
+      if (totals) {
+        document.getElementById('progress').textContent =
+          '올해 ' + totals.readCount.toLocaleString() + ' / ' + totals.totalCount.toLocaleString() + '장';
+        document.getElementById('sheet-link').href = totals.sheetUrl;
+      }
+    }
+
+    function messageCard(text) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      const message = document.createElement('p');
+      message.className = 'rest';
+      message.textContent = text;
+      card.appendChild(message);
+      return card;
+    }
+
+    function readingCard(reading) {
+      const card = document.createElement('section');
+      card.className = 'card';
+      card.style.setProperty('--book-color', reading.color);
+      const first = reading.chapters[0].number;
+      const last = reading.chapters[reading.chapters.length - 1].number;
+      const title = document.createElement('h2');
+      title.className = 'book';
+      title.textContent = reading.book + ' ' + (first === last ? first : first + '~' + last) + '장';
+      const grid = document.createElement('div');
+      grid.className = 'chapters';
+      reading.chapters.forEach(chapter => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'chapter' + (chapter.read ? ' read' : '');
+        button.textContent = chapter.number + '장';
+        button.setAttribute('aria-pressed', String(chapter.read));
+        button.disabled = saving;
+        button.addEventListener('click', () => save(reading.book, chapter));
+        grid.appendChild(button);
+      });
+      card.append(title, grid);
+      return card;
+    }
+
+    function load(date) {
+      const request = ++requestCount;
+      currentDate = date;
+      day = null;
+      setStatus('');
+      render();
+      google.script.run
+        .withSuccessHandler(data => {
+          if (request !== requestCount) return;
+          today = data.today;
+          currentDate = data.date;
+          day = data;
+          totals = { readCount: data.readCount, totalCount: data.totalCount, sheetUrl: data.sheetUrl };
+          render();
+        })
+        .withFailureHandler(error => {
+          if (request !== requestCount) return;
+          render();
+          document.getElementById('readings').replaceChildren();
+          setStatus('불러오지 못했어요. 새로고침해 주세요. (' + error.message + ')');
+        })
+        .loadDay(date);
     }
 
     // 화면을 먼저 바꾸고, 저장이 끝날 때까지 버튼을 잠가 순서가 뒤바뀌지 않게 한다.
-    function save(items, read) {
-      if (saving || items.length === 0) return;
-      const changed = items.filter(item => item.chapter.read !== read);
-      changed.forEach(item => { item.chapter.read = read; });
-      state.readCount += (read ? 1 : -1) * changed.length;
+    function save(book, chapter) {
+      if (saving) return;
+      const read = !chapter.read;
+      chapter.read = read;
+      totals.readCount += read ? 1 : -1;
       saving = true;
       setStatus('');
       render();
@@ -745,29 +827,23 @@ function getHtmlContent() {
           render();
         })
         .withFailureHandler(error => {
-          changed.forEach(item => { item.chapter.read = !read; });
-          state.readCount -= (read ? 1 : -1) * changed.length;
+          chapter.read = !read;
+          totals.readCount -= read ? 1 : -1;
           saving = false;
           render();
           setStatus('저장하지 못했어요. 다시 눌러 주세요. (' + error.message + ')');
         })
-        .markChapters(changed.map(item => ({ book: item.book, chapter: item.chapter.number })), read);
+        .markChapters([{ book: book, chapter: chapter.number }], read);
     }
 
     function setStatus(message) {
       document.getElementById('status').textContent = message;
     }
 
-    google.script.run
-      .withSuccessHandler(data => {
-        state = data;
-        render();
-      })
-      .withFailureHandler(error => {
-        document.getElementById('readings').replaceChildren();
-        setStatus('불러오지 못했어요. 새로고침해 주세요. (' + error.message + ')');
-      })
-      .loadToday();
+    document.getElementById('prev-day').addEventListener('click', () => load(shiftDate(currentDate, -1)));
+    document.getElementById('next-day').addEventListener('click', () => load(shiftDate(currentDate, 1)));
+    document.getElementById('today-button').addEventListener('click', () => load(today));
+    load(null);
   </script>
 </body>
 </html>`;
