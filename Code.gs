@@ -602,24 +602,38 @@ function getHtmlContent() {
       font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
       -webkit-tap-highlight-color: transparent;
     }
-    main { max-width: 480px; margin: 0 auto; }
-    header { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+    /* 가운데 열에 내용을 두고, 양옆 열에 전날·다음 날 버튼을 분량 높이의 가운데에 둔다. */
+    main {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) 44px;
+      column-gap: 12px;
+      max-width: 592px;
+      margin: 0 auto;
+    }
+    main > * { grid-column: 2; }
+    header { grid-row: 1; margin-bottom: 20px; }
+    .day-body { grid-row: 2; }
+    .footer { grid-row: 3; }
+    .status { grid-row: 4; }
     .date { display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--muted); }
     .today-button { padding: 2px 10px; background: transparent; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
     h1 { margin: 0; font-size: 24px; font-weight: 800; }
-    .day-nav { display: flex; gap: 8px; }
     .nav-button {
+      grid-row: 2;
+      align-self: center;
       width: 44px;
       height: 44px;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 999px;
       color: var(--text);
       font: inherit;
       font-size: 22px;
       line-height: 1;
       cursor: pointer;
     }
+    #prev-day { grid-column: 1; }
+    #next-day { grid-column: 3; }
     .nav-button:disabled { opacity: 0.5; cursor: default; }
     .card {
       margin-bottom: 12px;
@@ -664,22 +678,28 @@ function getHtmlContent() {
     .footer a { color: var(--accent); font-weight: 700; text-decoration: none; }
     .status { min-height: 20px; margin-top: 12px; font-size: 14px; color: var(--error); }
     [hidden] { display: none !important; }
+    /* 좁은 화면에서는 양옆 버튼과 장 버튼을 줄여 한 줄에 4장씩 들어가게 한다. */
+    @media (max-width: 480px) {
+      body { padding-left: 8px; padding-right: 8px; }
+      main { grid-template-columns: 34px minmax(0, 1fr) 34px; column-gap: 6px; }
+      .nav-button { width: 34px; font-size: 20px; }
+      .card { padding: 16px; }
+      .chapters { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
+    }
   </style>
 </head>
 <body>
   <main>
     <header>
-      <div>
-        <p class="date"><span id="date"></span><button class="today-button" id="today-button" type="button" hidden>오늘로</button></p>
-        <h1 id="title">오늘의 성경통독</h1>
-      </div>
-      <div class="day-nav">
-        <button class="nav-button" id="prev-day" type="button" aria-label="전날">‹</button>
-        <button class="nav-button" id="next-day" type="button" aria-label="다음 날">›</button>
-      </div>
+      <p class="date"><span id="date"></span><button class="today-button" id="today-button" type="button" hidden>오늘로</button></p>
+      <h1 id="title">오늘의 성경통독</h1>
     </header>
-    <div id="readings"></div>
-    <p class="day-status" id="day-status" hidden></p>
+    <button class="nav-button" id="prev-day" type="button" aria-label="전날">‹</button>
+    <div class="day-body">
+      <div id="readings"></div>
+      <p class="day-status" id="day-status" hidden></p>
+    </div>
+    <button class="nav-button" id="next-day" type="button" aria-label="다음 날">›</button>
     <div class="footer" id="footer" hidden>
       <span id="progress"></span>
       <a id="sheet-link" target="_blank" rel="noopener">통독표 보기 ↗</a>
