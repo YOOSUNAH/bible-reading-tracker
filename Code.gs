@@ -1,0 +1,774 @@
+/**
+ * [2026 성경통독 - 오늘 읽을 분량을 체크하면 구글 시트 통독표의 해당 칸이 색칠된다]
+ * 이 파일 하나만 스프레드시트의 Apps Script 편집기에 붙여넣으면 된다. 화면은 맨 아래 getHtmlContent에 있다.
+ * 이름이 _로 끝나는 함수는 google.script.run으로 호출할 수 없는 내부 함수다.
+ */
+
+const PAGE_TITLE = '2026 성경통독';
+const TIME_ZONE = 'Asia/Seoul';
+const TRACKER_SHEET_NAME = '통독표';
+const FIRST_CHAPTER_COLUMN = 2; // A열은 책 이름
+const EMPTY_CELL_COLOR = '#ffffff';
+const NO_CHAPTER_COLOR = '#f1f5f9'; // 그 책에 없는 장
+const BORDER_COLOR = '#cbd5e1';
+
+// 읽은 칸은 책 묶음마다 다른 형광펜 색으로 칠한다.
+const GROUP_COLORS = {
+  율법서: '#f9a8d4',
+  역사서: '#fdba74',
+  시가서: '#fde047',
+  선지서: '#86efac',
+  복음서: '#7dd3fc',
+  서신서: '#c4b5fd',
+  계시록: '#5eead4'
+};
+
+// [책 이름, 장 수, 묶음]
+const BOOKS = [
+  ['창세기', 50, '율법서'], ['출애굽기', 40, '율법서'], ['레위기', 27, '율법서'], ['민수기', 36, '율법서'], ['신명기', 34, '율법서'],
+  ['여호수아', 24, '역사서'], ['사사기', 21, '역사서'], ['룻기', 4, '역사서'], ['사무엘상', 31, '역사서'], ['사무엘하', 24, '역사서'],
+  ['열왕기상', 22, '역사서'], ['열왕기하', 25, '역사서'], ['역대상', 29, '역사서'], ['역대하', 36, '역사서'], ['에스라', 10, '역사서'],
+  ['느헤미야', 13, '역사서'], ['에스더', 10, '역사서'],
+  ['욥기', 42, '시가서'], ['시편', 150, '시가서'], ['잠언', 31, '시가서'], ['전도서', 12, '시가서'], ['아가', 8, '시가서'],
+  ['이사야', 66, '선지서'], ['예레미야', 52, '선지서'], ['예레미야애가', 5, '선지서'], ['에스겔', 48, '선지서'], ['다니엘', 12, '선지서'],
+  ['호세아', 14, '선지서'], ['요엘', 3, '선지서'], ['아모스', 9, '선지서'], ['오바댜', 1, '선지서'], ['요나', 4, '선지서'],
+  ['미가', 7, '선지서'], ['나훔', 3, '선지서'], ['하박국', 3, '선지서'], ['스바냐', 3, '선지서'], ['학개', 2, '선지서'],
+  ['스가랴', 14, '선지서'], ['말라기', 4, '선지서'],
+  ['마태복음', 28, '복음서'], ['마가복음', 16, '복음서'], ['누가복음', 24, '복음서'], ['요한복음', 21, '복음서'], ['사도행전', 28, '역사서'],
+  ['로마서', 16, '서신서'], ['고린도전서', 16, '서신서'], ['고린도후서', 13, '서신서'], ['갈라디아서', 6, '서신서'], ['에베소서', 6, '서신서'],
+  ['빌립보서', 4, '서신서'], ['골로새서', 4, '서신서'], ['데살로니가전서', 5, '서신서'], ['데살로니가후서', 3, '서신서'], ['디모데전서', 6, '서신서'],
+  ['디모데후서', 4, '서신서'], ['디도서', 3, '서신서'], ['빌레몬서', 1, '서신서'], ['히브리서', 13, '서신서'], ['야고보서', 5, '서신서'],
+  ['베드로전서', 5, '서신서'], ['베드로후서', 3, '서신서'], ['요한일서', 5, '서신서'], ['요한이서', 1, '서신서'], ['요한삼서', 1, '서신서'],
+  ['유다서', 1, '서신서'], ['요한계시록', 22, '계시록']
+];
+const MAX_CHAPTERS = Math.max.apply(null, BOOKS.map(book => book[1]));
+
+// 날짜 다음에 "책 시작~끝"을 쓰고, 하루에 여러 권이면 쉼표로 나눈다. 줄이 없는 날은 쉬는 날이다.
+const READING_PLAN = `
+2026-01-01 창세기 1~3
+2026-01-02 창세기 4~6
+2026-01-03 창세기 7~9
+2026-01-04 창세기 10~12
+2026-01-05 창세기 13~16
+2026-01-06 창세기 17~19
+2026-01-07 창세기 20~22
+2026-01-08 창세기 23~24
+2026-01-09 창세기 25~27
+2026-01-10 창세기 28~30
+2026-01-11 창세기 31~32
+2026-01-12 창세기 33~35
+2026-01-13 창세기 36~37
+2026-01-14 창세기 38~40
+2026-01-15 창세기 41~42
+2026-01-16 창세기 43~45
+2026-01-17 창세기 46~48
+2026-01-18 창세기 49~50
+2026-01-19 출애굽기 1~4
+2026-01-20 출애굽기 5~8
+2026-01-21 출애굽기 9~11
+2026-01-22 출애굽기 12~14
+2026-01-23 출애굽기 15~17
+2026-01-24 출애굽기 18~20
+2026-01-25 출애굽기 21~23
+2026-01-26 출애굽기 24~26
+2026-01-27 출애굽기 27~29
+2026-01-28 출애굽기 30~32
+2026-01-29 출애굽기 33~35
+2026-01-30 출애굽기 36~38
+2026-01-31 출애굽기 39~40
+2026-02-01 레위기 1~4
+2026-02-02 레위기 5~7
+2026-02-03 레위기 8~10
+2026-02-04 레위기 11~12
+2026-02-05 레위기 13~14
+2026-02-06 레위기 15~17
+2026-02-07 레위기 18~20
+2026-02-08 레위기 21~23
+2026-02-09 레위기 24~25
+2026-02-10 레위기 26~27
+2026-02-11 민수기 1~2
+2026-02-12 민수기 3~4
+2026-02-13 민수기 5~6
+2026-02-14 민수기 7~8
+2026-02-15 민수기 9~11
+2026-02-19 민수기 12~14
+2026-02-20 민수기 15~16
+2026-02-21 민수기 17~20
+2026-02-22 민수기 21~23
+2026-02-23 민수기 24~26
+2026-02-24 민수기 27~29
+2026-02-25 민수기 30~31
+2026-02-26 민수기 32~33
+2026-02-27 민수기 34~36
+2026-02-28 신명기 1~2
+2026-03-01 신명기 3~4
+2026-03-02 신명기 5~7
+2026-03-03 신명기 8~10
+2026-03-04 신명기 11~13
+2026-03-05 신명기 14~16
+2026-03-06 신명기 17~20
+2026-03-07 신명기 21~24
+2026-03-08 신명기 25~27
+2026-03-09 신명기 28~29
+2026-03-10 신명기 30~31
+2026-03-11 신명기 32~34
+2026-03-12 여호수아 1~4
+2026-03-13 여호수아 5~8
+2026-03-14 여호수아 9~11
+2026-03-15 여호수아 12~14
+2026-03-16 여호수아 15~17
+2026-03-17 여호수아 18~20
+2026-03-18 여호수아 21~22
+2026-03-19 여호수아 23~24
+2026-03-20 사사기 1~3
+2026-03-21 사사기 4~6
+2026-03-22 사사기 7~8
+2026-03-23 사사기 9~10
+2026-03-24 사사기 11~14
+2026-03-25 사사기 15~18
+2026-03-26 사사기 19~21
+2026-03-27 룻기 1~4
+2026-03-28 사무엘상 1~3
+2026-03-29 사무엘상 4~8
+2026-03-30 사무엘상 9~12
+2026-03-31 사무엘상 13~14
+2026-04-01 사무엘상 15~17
+2026-04-02 사무엘상 18~20
+2026-04-03 사무엘상 21~24
+2026-04-04 사무엘상 25~27
+2026-04-05 사무엘상 28~31
+2026-04-06 사무엘하 1~3
+2026-04-07 사무엘하 4~7
+2026-04-08 사무엘하 8~12
+2026-04-09 사무엘하 13~15
+2026-04-10 사무엘하 16~18
+2026-04-11 사무엘하 19~21
+2026-04-12 사무엘하 22~24
+2026-04-13 열왕기상 1~2
+2026-04-14 열왕기상 3~5
+2026-04-15 열왕기상 6~7
+2026-04-16 열왕기상 8~9
+2026-04-17 열왕기상 10~11
+2026-04-18 열왕기상 12~14
+2026-04-19 열왕기상 15~17
+2026-04-20 열왕기상 18~20
+2026-04-21 열왕기상 21~22
+2026-04-22 열왕기하 1~3
+2026-04-23 열왕기하 4~6
+2026-04-24 열왕기하 7~9
+2026-04-25 열왕기하 10~13
+2026-04-26 열왕기하 14~16
+2026-04-27 열왕기하 17~18
+2026-04-28 열왕기하 19~21
+2026-04-29 열왕기하 22~25
+2026-04-30 역대상 1~2
+2026-05-01 역대상 3~5
+2026-05-02 역대상 6~7
+2026-05-03 역대상 8~10
+2026-05-04 역대상 11~13
+2026-05-05 역대상 14~16
+2026-05-06 역대상 17~20
+2026-05-07 역대상 21~23
+2026-05-08 역대상 24~26
+2026-05-09 역대상 27~29
+2026-05-10 역대하 1~5
+2026-05-11 역대하 6~8
+2026-05-12 역대하 9~12
+2026-05-13 역대하 13~17
+2026-05-14 역대하 18~20
+2026-05-15 역대하 21~24
+2026-05-16 역대하 25~28
+2026-05-17 역대하 29~31
+2026-05-18 역대하 32~34
+2026-05-19 역대하 35~36
+2026-05-20 에스라 1~2
+2026-05-21 에스라 3~6
+2026-05-22 에스라 7~10
+2026-05-23 느헤미야 1~4
+2026-05-24 느헤미야 5~7
+2026-05-25 느헤미야 8~10
+2026-05-26 느헤미야 11~13
+2026-05-27 에스더 1~5
+2026-05-28 에스더 6~10
+2026-05-29 욥기 1~4
+2026-05-30 욥기 5~7
+2026-05-31 욥기 8~11
+2026-06-01 욥기 12~14
+2026-06-02 욥기 15~18
+2026-06-03 욥기 19~21
+2026-06-04 욥기 22~25
+2026-06-05 욥기 26~29
+2026-06-06 욥기 30~31
+2026-06-07 욥기 32~34
+2026-06-08 욥기 35~37
+2026-06-09 욥기 38~39
+2026-06-10 욥기 40~42
+2026-06-11 시편 1~8
+2026-06-12 시편 9~16
+2026-06-13 시편 17~20
+2026-06-14 시편 21~25
+2026-06-15 시편 26~31
+2026-06-16 시편 32~35
+2026-06-17 시편 36~38
+2026-06-18 시편 39~44
+2026-06-19 시편 45~50
+2026-06-20 시편 51~57
+2026-06-21 시편 58~65
+2026-06-22 시편 66~69
+2026-06-23 시편 70~73
+2026-06-24 시편 74~77
+2026-06-25 시편 78~79
+2026-06-26 시편 80~85
+2026-06-27 시편 86~89
+2026-06-28 시편 90~95
+2026-06-29 시편 96~102
+2026-06-30 시편 103~105
+2026-07-01 시편 106~107
+2026-07-02 시편 108~114
+2026-07-03 시편 115~118
+2026-07-04 시편 119
+2026-07-05 시편 120~131
+2026-07-06 시편 132~138
+2026-07-07 시편 139~144
+2026-07-08 시편 145~150
+2026-07-09 잠언 1~3
+2026-07-10 잠언 4~6
+2026-07-11 잠언 7~9
+2026-07-12 잠언 10~12
+2026-07-13 잠언 13~15
+2026-07-14 잠언 16~18
+2026-07-15 잠언 19~21
+2026-07-16 잠언 22~24
+2026-07-17 잠언 25~27
+2026-07-18 잠언 28~31
+2026-07-19 전도서 1~4
+2026-07-20 전도서 5~8
+2026-07-21 전도서 9~12
+2026-07-22 아가 1~8
+2026-07-23 이사야 1~4
+2026-07-24 이사야 5~8
+2026-07-25 이사야 9~13
+2026-07-26 이사야 14~18
+2026-07-27 이사야 19~23
+2026-07-28 이사야 24~28
+2026-07-29 이사야 29~32
+2026-07-30 이사야 33~36
+2026-07-31 이사야 37~40
+2026-08-01 이사야 41~43
+2026-08-02 이사야 44~47
+2026-08-03 이사야 48~51
+2026-08-04 이사야 52~57
+2026-08-05 이사야 58~62
+2026-08-06 이사야 63~66
+2026-08-07 예레미야 1~3
+2026-08-08 예레미야 4~6
+2026-08-09 예레미야 7~9
+2026-08-10 예레미야 10~12
+2026-08-11 예레미야 13~16
+2026-08-12 예레미야 17~20
+2026-08-13 예레미야 21~24
+2026-08-14 예레미야 25~27
+2026-08-15 예레미야 28~30
+2026-08-16 예레미야 31~32
+2026-08-17 예레미야 33~36
+2026-08-18 예레미야 37~40
+2026-08-19 예레미야 41~44
+2026-08-20 예레미야 45~48
+2026-08-21 예레미야 49~50
+2026-08-22 예레미야 51~52
+2026-08-23 예레미야애가 1~2
+2026-08-24 예레미야애가 3~5
+2026-08-25 에스겔 1~5
+2026-08-26 에스겔 6~9
+2026-08-27 에스겔 10~12
+2026-08-28 에스겔 13~15
+2026-08-29 에스겔 16~17
+2026-08-30 에스겔 18~20
+2026-08-31 에스겔 21~22
+2026-09-01 에스겔 23~25
+2026-09-02 에스겔 26~28
+2026-09-03 에스겔 29~32
+2026-09-04 에스겔 33~35
+2026-09-05 에스겔 36~38
+2026-09-06 에스겔 39~41
+2026-09-07 에스겔 42~44
+2026-09-08 에스겔 45~48
+2026-09-09 다니엘 1~3
+2026-09-10 다니엘 4~6
+2026-09-11 다니엘 7~9
+2026-09-12 다니엘 10~12
+2026-09-13 호세아 1~7
+2026-09-14 호세아 8~14
+2026-09-15 요엘 1~3
+2026-09-16 아모스 1~5
+2026-09-17 아모스 6~9
+2026-09-18 오바댜 1, 요나 1~4
+2026-09-19 미가 1~7
+2026-09-20 나훔 1~3, 하박국 1~3
+2026-09-21 스바냐 1~3, 학개 1~2
+2026-09-22 스가랴 1~5
+2026-09-23 스가랴 6~10
+2026-09-27 스가랴 11~14
+2026-09-28 말라기 1~4
+2026-09-29 마태복음 1~4
+2026-09-30 마태복음 5~8
+2026-10-01 마태복음 9~10
+2026-10-02 마태복음 11~12
+2026-10-03 마태복음 13~14
+2026-10-04 마태복음 15~17
+2026-10-05 마태복음 18~20
+2026-10-06 마태복음 21~22
+2026-10-07 마태복음 23~24
+2026-10-08 마태복음 25~26
+2026-10-09 마태복음 27~28
+2026-10-10 마가복음 1~3
+2026-10-11 마가복음 4~6
+2026-10-12 마가복음 7~9
+2026-10-13 마가복음 10~12
+2026-10-14 마가복음 13~16
+2026-10-15 누가복음 1~2
+2026-10-16 누가복음 3~5
+2026-10-17 누가복음 6~7
+2026-10-18 누가복음 8~9
+2026-10-19 누가복음 10~11
+2026-10-20 누가복음 12~13
+2026-10-21 누가복음 14~16
+2026-10-22 누가복음 17~18
+2026-10-23 누가복음 19~20
+2026-10-24 누가복음 21~22
+2026-10-25 누가복음 23~24
+2026-10-26 요한복음 1~3
+2026-10-27 요한복음 4~5
+2026-10-28 요한복음 6~7
+2026-10-29 요한복음 8~9
+2026-10-30 요한복음 10~11
+2026-10-31 요한복음 12~13
+2026-11-01 요한복음 14~15
+2026-11-02 요한복음 16~18
+2026-11-03 요한복음 19~21
+2026-11-04 사도행전 1~3
+2026-11-05 사도행전 4~6
+2026-11-06 사도행전 7~8
+2026-11-07 사도행전 9~10
+2026-11-08 사도행전 11~13
+2026-11-09 사도행전 14~16
+2026-11-10 사도행전 17~19
+2026-11-11 사도행전 20~22
+2026-11-12 사도행전 23~25
+2026-11-13 사도행전 26~28
+2026-11-14 로마서 1~3
+2026-11-15 로마서 4~6
+2026-11-16 로마서 7~9
+2026-11-17 로마서 10~12
+2026-11-18 로마서 13~16
+2026-11-19 고린도전서 1~3
+2026-11-20 고린도전서 4~6
+2026-11-21 고린도전서 7~9
+2026-11-23 고린도전서 10~11
+2026-11-24 고린도전서 12~14
+2026-11-25 고린도전서 15~16
+2026-11-26 고린도후서 1~3
+2026-11-27 고린도후서 4~7
+2026-11-28 고린도후서 8~10
+2026-11-29 고린도후서 11~13
+2026-11-30 갈라디아서 1~3
+2026-12-01 갈라디아서 4~6
+2026-12-02 에베소서 1~3
+2026-12-03 에베소서 4~6
+2026-12-04 빌립보서 1~4
+2026-12-05 골로새서 1~4
+2026-12-06 데살로니가전서 1~5
+2026-12-07 데살로니가후서 1~3
+2026-12-08 디모데전서 1~6
+2026-12-09 디모데후서 1~4
+2026-12-10 디도서 1~3, 빌레몬서 1
+2026-12-11 히브리서 1~4
+2026-12-12 히브리서 5~7
+2026-12-13 히브리서 8~10
+2026-12-14 히브리서 11~13
+2026-12-15 야고보서 1~5
+2026-12-16 베드로전서 1~5
+2026-12-17 베드로후서 1~3
+2026-12-18 요한일서 1~5
+2026-12-19 요한이서 1, 요한삼서 1, 유다서 1
+2026-12-20 요한계시록 1~3
+2026-12-21 요한계시록 4~7
+2026-12-22 요한계시록 8~12
+2026-12-23 요한계시록 13~17
+2026-12-24 요한계시록 18~22
+`;
+
+function doGet(e) {
+  return HtmlService.createHtmlOutput(getHtmlContent())
+    .setTitle(PAGE_TITLE)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1.0');
+}
+
+// ==============================================
+// 화면에서 호출하는 함수
+// ==============================================
+
+function loadToday() {
+  const sheet = getTrackerSheet_();
+  const today = Utilities.formatDate(new Date(), TIME_ZONE, 'yyyy-MM-dd');
+  const grid = sheet.getRange(2, FIRST_CHAPTER_COLUMN, BOOKS.length, MAX_CHAPTERS).getValues();
+  const readings = (parseReadingPlan_(READING_PLAN)[today] || []).map(portion => {
+    const book = findBook_(portion.book);
+    const chapters = [];
+    for (let number = portion.start; number <= portion.end; number++) {
+      chapters.push({ number: number, read: grid[book.index][number - 1] !== '' });
+    }
+    return { book: book.name, color: book.color, chapters: chapters };
+  });
+  return {
+    label: dateLabel_(today),
+    readings: readings,
+    readCount: countRead_(grid),
+    totalCount: BOOKS.reduce((sum, book) => sum + book[1], 0),
+    sheetUrl: sheet.getParent().getUrl() + '#gid=' + sheet.getSheetId()
+  };
+}
+
+// chapters: [{ book: '골로새서', chapter: 1 }]. 읽은 칸에는 읽은 시각을 넣고(숫자 서식으로 숨김) 색을 칠한다.
+function markChapters(chapters, read) {
+  if (!Array.isArray(chapters) || chapters.length === 0) throw new Error('체크할 장이 없습니다.');
+  const cells = chapters.map(item => chapterCell_(item.book, item.chapter));
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getTrackerSheet_();
+    const now = new Date();
+    cells.forEach(cell => {
+      const range = sheet.getRange(cell.row, cell.column);
+      if (read) {
+        range.setValue(now).setBackground(cell.color);
+      } else {
+        range.clearContent().setBackground(EMPTY_CELL_COLOR);
+      }
+    });
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ==============================================
+// 통독표 시트
+// ==============================================
+
+function getTrackerSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(TRACKER_SHEET_NAME);
+  if (sheet) return sheet;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    return ss.getSheetByName(TRACKER_SHEET_NAME) || createTrackerSheet_(ss);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// 왼쪽은 책 이름, 오른쪽은 1장부터 150장까지. 책에 없는 장은 회색으로 막아 둔다.
+function createTrackerSheet_(ss) {
+  const sheet = ss.insertSheet(TRACKER_SHEET_NAME, 0);
+  const totalColumns = FIRST_CHAPTER_COLUMN + MAX_CHAPTERS - 1;
+  const totalRows = BOOKS.length + 1;
+  if (sheet.getMaxColumns() < totalColumns) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), totalColumns - sheet.getMaxColumns());
+  }
+  if (sheet.getMaxRows() > totalRows) {
+    sheet.deleteRows(totalRows + 1, sheet.getMaxRows() - totalRows);
+  }
+
+  const header = ['성경'];
+  for (let number = 1; number <= MAX_CHAPTERS; number++) header.push(number);
+  sheet.getRange(1, 1, 1, totalColumns).setValues([header])
+    .setFontSize(9).setFontWeight('bold').setHorizontalAlignment('center').setBackground('#f8fafc');
+  sheet.getRange(2, 1, BOOKS.length, 1).setValues(BOOKS.map(book => [book[0]])).setFontWeight('bold');
+
+  const backgrounds = BOOKS.map(book => {
+    const row = [];
+    for (let number = 1; number <= MAX_CHAPTERS; number++) row.push(number <= book[1] ? EMPTY_CELL_COLOR : NO_CHAPTER_COLOR);
+    return row;
+  });
+  sheet.getRange(2, FIRST_CHAPTER_COLUMN, BOOKS.length, MAX_CHAPTERS).setBackgrounds(backgrounds).setNumberFormat(';;;');
+  BOOKS.forEach((book, index) => {
+    sheet.getRange(index + 2, FIRST_CHAPTER_COLUMN, 1, book[1])
+      .setBorder(true, true, true, true, true, false, BORDER_COLOR, SpreadsheetApp.BorderStyle.SOLID);
+  });
+
+  sheet.setColumnWidth(1, 120);
+  sheet.setColumnWidths(FIRST_CHAPTER_COLUMN, MAX_CHAPTERS, 28);
+  sheet.setRowHeights(2, BOOKS.length, 24);
+  sheet.setFrozenRows(1);
+  sheet.setFrozenColumns(1);
+  return sheet;
+}
+
+function countRead_(grid) {
+  return BOOKS.reduce((sum, book, index) => {
+    return sum + grid[index].slice(0, book[1]).filter(value => value !== '').length;
+  }, 0);
+}
+
+// ==============================================
+// 읽기 계획 (순수 함수)
+// ==============================================
+
+function findBook_(name) {
+  const index = BOOKS.findIndex(book => book[0] === name);
+  if (index < 0) return null;
+  return { index: index, name: BOOKS[index][0], chapters: BOOKS[index][1], color: GROUP_COLORS[BOOKS[index][2]] };
+}
+
+function chapterCell_(bookName, chapter) {
+  const book = findBook_(bookName);
+  const number = Number(chapter);
+  if (!book || !Number.isInteger(number) || number < 1 || number > book.chapters) {
+    throw new Error('없는 장입니다: ' + bookName + ' ' + chapter);
+  }
+  return { row: book.index + 2, column: FIRST_CHAPTER_COLUMN + number - 1, color: book.color };
+}
+
+// { '2026-12-05': [{ book: '골로새서', start: 1, end: 4 }] }
+function parseReadingPlan_(text) {
+  const plan = {};
+  text.split('\n').map(line => line.trim()).filter(Boolean).forEach(line => {
+    const match = line.match(/^(\d{4}-\d{2}-\d{2})\s+(.+)$/);
+    if (!match) throw new Error('읽기 계획 형식이 잘못됐습니다: ' + line);
+    plan[match[1]] = match[2].split(',').map(part => parsePortion_(part.trim(), line));
+  });
+  return plan;
+}
+
+function parsePortion_(text, line) {
+  const match = text.match(/^(\S+)\s+(\d+)(?:~(\d+))?$/);
+  const book = match && findBook_(match[1]);
+  const start = match ? Number(match[2]) : 0;
+  const end = match ? Number(match[3] || match[2]) : 0;
+  if (!book || start < 1 || end < start || end > book.chapters) {
+    throw new Error('읽기 계획 형식이 잘못됐습니다: ' + line);
+  }
+  return { book: book.name, start: start, end: end };
+}
+
+function dateLabel_(dateString) {
+  const parts = dateString.split('-').map(Number);
+  const weekday = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay();
+  return parts[1] + '월 ' + parts[2] + '일 ' + '일월화수목금토'[weekday] + '요일';
+}
+
+// ==============================================
+// 화면
+// ==============================================
+
+function getHtmlContent() {
+  return String.raw`<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <!-- 웹앱 화면은 iframe 안에서 열리므로, 링크가 iframe이 아니라 창 전체를 이동시키게 한다. -->
+  <base target="_top">
+  <title>${PAGE_TITLE}</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #047857;
+      --accent-text: #ffffff;
+      --error: #dc2626;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a;
+        --surface: #1e293b;
+        --border: #334155;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #34d399;
+        --accent-text: #052e16;
+        --error: #f87171;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 40px 16px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    main { max-width: 480px; margin: 0 auto; }
+    .date { margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--muted); }
+    h1 { margin: 0 0 20px; font-size: 24px; font-weight: 800; }
+    .card {
+      margin-bottom: 12px;
+      padding: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+    }
+    .book { margin: 0 0 12px; font-size: 18px; font-weight: 800; }
+    .chapters { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+    .chapter {
+      min-height: 48px;
+      background: transparent;
+      border: 1.5px dashed var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      font: inherit;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+    .chapter.read { background: var(--book-color); border: 1.5px solid var(--book-color); color: #0f172a; }
+    .chapter:active, .done-button:active { transform: scale(0.97); }
+    .chapter:focus-visible, .done-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .rest { margin: 0; color: var(--muted); }
+    .done-button {
+      width: 100%;
+      min-height: 52px;
+      margin-top: 4px;
+      background: var(--accent);
+      border: 0;
+      border-radius: 14px;
+      color: var(--accent-text);
+      font: inherit;
+      font-size: 16px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .done-button:disabled { background: var(--border); color: var(--muted); cursor: default; }
+    .footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; font-size: 14px; color: var(--muted); }
+    .footer a { color: var(--accent); font-weight: 700; text-decoration: none; }
+    .status { min-height: 20px; margin-top: 12px; font-size: 14px; color: var(--error); }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="date" id="date">&nbsp;</p>
+    <h1>오늘의 성경통독</h1>
+    <div id="readings"><p class="rest">불러오는 중…</p></div>
+    <button class="done-button" id="done-button" type="button" hidden></button>
+    <div class="footer" id="footer" hidden>
+      <span id="progress"></span>
+      <a id="sheet-link" target="_blank" rel="noopener">통독표 보기 ↗</a>
+    </div>
+    <p class="status" id="status" role="status"></p>
+  </main>
+
+  <script>
+    let state = null;
+    let saving = false;
+
+    function allChapters() {
+      const items = [];
+      state.readings.forEach(reading => {
+        reading.chapters.forEach(chapter => items.push({ book: reading.book, chapter: chapter }));
+      });
+      return items;
+    }
+
+    function render() {
+      document.getElementById('date').textContent = state.label;
+      const container = document.getElementById('readings');
+      container.replaceChildren();
+
+      if (state.readings.length === 0) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        const message = document.createElement('p');
+        message.className = 'rest';
+        message.textContent = '오늘은 쉬는 날이에요 ☕';
+        card.appendChild(message);
+        container.appendChild(card);
+      }
+
+      state.readings.forEach(reading => {
+        const card = document.createElement('section');
+        card.className = 'card';
+        card.style.setProperty('--book-color', reading.color);
+        const first = reading.chapters[0].number;
+        const last = reading.chapters[reading.chapters.length - 1].number;
+        const title = document.createElement('h2');
+        title.className = 'book';
+        title.textContent = reading.book + ' ' + (first === last ? first : first + '~' + last) + '장';
+        const grid = document.createElement('div');
+        grid.className = 'chapters';
+        reading.chapters.forEach(chapter => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'chapter' + (chapter.read ? ' read' : '');
+          button.textContent = chapter.number + '장';
+          button.setAttribute('aria-pressed', String(chapter.read));
+          button.disabled = saving;
+          button.addEventListener('click', () => save([{ book: reading.book, chapter: chapter }], !chapter.read));
+          grid.appendChild(button);
+        });
+        card.append(title, grid);
+        container.appendChild(card);
+      });
+
+      const unread = allChapters().filter(item => !item.chapter.read);
+      const doneButton = document.getElementById('done-button');
+      doneButton.hidden = state.readings.length === 0;
+      doneButton.disabled = saving || unread.length === 0;
+      doneButton.textContent = unread.length === 0 ? '오늘 분량을 다 읽었어요 🎉' : '오늘 분량 다 읽었어요';
+      doneButton.onclick = () => save(unread, true);
+
+      document.getElementById('footer').hidden = false;
+      document.getElementById('progress').textContent =
+        '올해 ' + state.readCount.toLocaleString() + ' / ' + state.totalCount.toLocaleString() + '장';
+      document.getElementById('sheet-link').href = state.sheetUrl;
+    }
+
+    // 화면을 먼저 바꾸고, 저장이 끝날 때까지 버튼을 잠가 순서가 뒤바뀌지 않게 한다.
+    function save(items, read) {
+      if (saving || items.length === 0) return;
+      const changed = items.filter(item => item.chapter.read !== read);
+      changed.forEach(item => { item.chapter.read = read; });
+      state.readCount += (read ? 1 : -1) * changed.length;
+      saving = true;
+      setStatus('');
+      render();
+      google.script.run
+        .withSuccessHandler(() => {
+          saving = false;
+          render();
+        })
+        .withFailureHandler(error => {
+          changed.forEach(item => { item.chapter.read = !read; });
+          state.readCount -= (read ? 1 : -1) * changed.length;
+          saving = false;
+          render();
+          setStatus('저장하지 못했어요. 다시 눌러 주세요. (' + error.message + ')');
+        })
+        .markChapters(changed.map(item => ({ book: item.book, chapter: item.chapter.number })), read);
+    }
+
+    function setStatus(message) {
+      document.getElementById('status').textContent = message;
+    }
+
+    google.script.run
+      .withSuccessHandler(data => {
+        state = data;
+        render();
+      })
+      .withFailureHandler(error => {
+        document.getElementById('readings').replaceChildren();
+        setStatus('불러오지 못했어요. 새로고침해 주세요. (' + error.message + ')');
+      })
+      .loadToday();
+  </script>
+</body>
+</html>`;
+}
