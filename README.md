@@ -60,3 +60,11 @@ node --test tests/logic.test.js
 ```
 
 테스트는 읽기 계획이 66권 1189장을 빠짐없이 한 번씩, 성경 순서대로 읽는지 확인합니다.
+
+
+---
+## 화면 
+
+<img width="645" height="433" alt="스크린샷 2026-12-05 오후 2 19 32" src="https://github.com/user-attachments/assets/af0fb2f4-8f88-46bf-89d7-f05c8c3363bb" />
+<img width="645" height="433" alt="스크린샷 2026-12-05 오후 2 19 20" src="https://github.com/user-attachments/assets/1f903888-9064-4a44-9468-c7df32dbab5c" />
+
